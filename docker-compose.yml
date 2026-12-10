@@ -1,0 +1,11 @@
+services:
+  phishguard:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: phishguard-app
+    ports:
+      - "8000:8000"
+    environment:
+      - PHISHGUARD_ARTIFACTS_DIR=/app/artifacts
+    restart: unless-stopped

@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PhishGuard — Real-Time URL Phishing Detector</title>
+  <style>
+    :root {
+      --bg: #0b0f19;
+      --surface: #131a2a;
+      --surface-alt: #1b2438;
+      --border: #283552;
+      --text: #e6edf7;
+      --muted: #93a4c3;
+      --accent: #38bdf8;
+      --safe: #22c55e;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: var(--sans);
+      background: radial-gradient(circle at top right, #16223d 0%, var(--bg) 55%);
+      color: var(--text);
+      min-height: 100vh;
+      line-height: 1.5;
+      padding: 2rem 1rem 4rem;
+    }
+
+    .container {
+      max-width: 920px;
+      margin: 0 auto;
+    }
+
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 1rem;
+      margin-bottom: 2rem;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+    }
+
+    .shield {
+      width: 42px;
+      height: 42px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #0ea5e9, #6366f1);
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 1.25rem;
+      color: #fff;
+      box-shadow: 0 8px 24px rgba(14, 165, 233, 0.25);
+    }
+
+    h1 { font-size: 1.5rem; font-weight: 700; letter-spacing: -0.02em; }
+    .subtitle { color: var(--muted); font-size: 0.9rem; }
+
+    .nav-links {
+      display: flex;
+      gap: 0.75rem;
+      align-items: center;
+    }
+
+    .pill-link {
+      color: var(--text);
+      text-decoration: none;
+      font-size: 0.85rem;
+      padding: 0.45rem 0.85rem;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .pill-link:hover { border-color: var(--accent); background: var(--surface-alt); }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 1.5rem;
+      margin-bottom: 1.25rem;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25);
+    }
+
+    .input-row {
+      display: flex;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+    }
+
+    input[type="text"] {
+      flex: 1 1 320px;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0.85rem 1rem;
+      font-family: var(--mono);
+      font-size: 0.92rem;
+      outline: none;
+      transition: border-color 0.15s;
+    }
+    input[type="text"]:focus { border-color: var(--accent); }
+
+    button.primary {
+      background: linear-gradient(135deg, #0284c7, #2563eb);
+      color: #fff;
+      border: none;
+      border-radius: 10px;
+      padding: 0.85rem 1.4rem;
+      font-weight: 600;
+      font-size: 0.95rem;
+      cursor: pointer;
+      transition: opacity 0.15s, transform 0.1s;
+    }
+    button.primary:hover { opacity: 0.92; }
+    button.primary:active { transform: translateY(1px); }
+    button.primary:disabled { opacity: 0.6; cursor: not-allowed; }
+
+    .samples {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin-top: 1rem;
+      align-items: center;
+    }
+
+    .samples span { font-size: 0.8rem; color: var(--muted); margin-right: 0.25rem; }
+
+    .chip {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      border-radius: 999px;
+      padding: 0.3rem 0.75rem;
+      font-size: 0.78rem;
+      cursor: pointer;
+      transition: color 0.15s, border-color 0.15s;
+    }
+    .chip:hover { color: var(--text); border-color: var(--accent); }
+
+    .error-banner {
+      display: none;
+      margin-top: 1rem;
+      padding: 0.75rem 1rem;
+      border-radius: 8px;
+      background: rgba(239, 68, 68, 0.12);
+      border: 1px solid rgba(239, 68, 68, 0.4);
+      color: #fca5a5;
+      font-size: 0.9rem;
+    }
+
+    #results { display: none; }
+
+    .summary-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 1rem;
+      margin-bottom: 1.25rem;
+    }
+
+    .stat-box {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1rem;
+    }
+
+    .stat-label { font-size: 0.78rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .stat-value { font-size: 1.45rem; font-weight: 700; margin-top: 0.25rem; }
+
+    .badge-safe { color: var(--safe); }
+    .badge-medium { color: var(--warn); }
+    .badge-high { color: var(--danger); }
+
+    .meter-track {
+      height: 10px;
+      background: var(--bg);
+      border-radius: 999px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      margin-bottom: 1.25rem;
+    }
+
+    .meter-fill {
+      height: 100%;
+      width: 0%;
+      transition: width 0.35s ease, background 0.25s ease;
+    }
+
+    h2 { font-size: 1rem; font-weight: 600; margin-bottom: 0.75rem; }
+
+    .trigger-list {
+      display: grid;
+      gap: 0.6rem;
+      margin-bottom: 1.25rem;
+    }
+
+    .trigger-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+      padding: 0.7rem 0.9rem;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 0.88rem;
+    }
+
+    .trigger-name { font-family: var(--mono); color: var(--accent); font-weight: 600; }
+    .trigger-desc { color: var(--muted); font-size: 0.8rem; }
+    .trigger-val { font-family: var(--mono); font-weight: 600; white-space: nowrap; }
+
+    details summary {
+      cursor: pointer;
+      color: var(--muted);
+      font-size: 0.88rem;
+      margin-bottom: 0.75rem;
+    }
+
+    .feature-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+      gap: 0.5rem;
+      margin-top: 0.5rem;
+    }
+
+    .feature-kv {
+      display: flex;
+      justify-content: space-between;
+      padding: 0.45rem 0.65rem;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-family: var(--mono);
+      font-size: 0.78rem;
+    }
+    .feature-kv span:first-child { color: var(--muted); }
+
+    .footer-meta {
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.8rem;
+      margin-top: 1.5rem;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="brand">
+        <div class="shield">PG</div>
+        <div>
+          <h1>PhishGuard</h1>
+          <div class="subtitle">Real-Time URL Phishing &amp; Lexical Anomaly Detector</div>
+        </div>
+      </div>
+      <div class="nav-links">
+        <a class="pill-link" href="/docs" target="_blank" rel="noopener">Swagger Docs</a>
+        <a class="pill-link" href="/health" target="_blank" rel="noopener">Health API</a>
+      </div>
+    </header>
+
+    <section class="card">
+      <form id="predict-form">
+        <div class="input-row">
+          <input
+            id="url-input"
+            type="text"
+            placeholder="Paste a URL to inspect (e.g. https://www.github.com)"
+            autocomplete="off"
+            required
+          />
+          <button id="analyze-btn" class="primary" type="submit">Analyze URL</button>
+        </div>
+      </form>
+
+      <div class="samples">
+        <span>Try examples:</span>
+        <button class="chip" type="button" data-url="https://www.github.com">Safe: GitHub</button>
+        <button class="chip" type="button" data-url="https://docs.python.org/3/">Safe: Python Docs</button>
+        <button class="chip" type="button" data-url="http://192.168.1.10/secure-paypal-login-verify.xyz/update">Phish: IP + PayPal</button>
+        <button class="chip" type="button" data-url="https://paypal.com.verify-account-update.xyz/login">Phish: Brand Subdomain</button>
+      </div>
+
+      <div id="error-box" class="error-banner"></div>
+    </section>
+
+    <section id="results" class="card">
+      <div class="summary-grid">
+        <div class="stat-box">
+          <div class="stat-label">Verdict</div>
+          <div id="verdict-value" class="stat-value">-</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Risk Score</div>
+          <div id="score-value" class="stat-value">-</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Risk Level</div>
+          <div id="level-value" class="stat-value">-</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Inference Latency</div>
+          <div id="latency-value" class="stat-value">-</div>
+        </div>
+      </div>
+
+      <div class="meter-track">
+        <div id="risk-meter" class="meter-fill"></div>
+      </div>
+
+      <h2>Top Triggering Lexical Features</h2>
+      <div id="trigger-list" class="trigger-list"></div>
+
+      <details>
+        <summary>Inspect all 22 extracted lexical features</summary>
+        <div id="feature-grid" class="feature-grid"></div>
+      </details>
+    </section>
+
+    <div id="model-meta" class="footer-meta">Loading model status...</div>
+  </div>
+
+  <script>
+    const form = document.getElementById("predict-form");
+    const urlInput = document.getElementById("url-input");
+    const analyzeBtn = document.getElementById("analyze-btn");
+    const errorBox = document.getElementById("error-box");
+    const results = document.getElementById("results");
+
+    async function loadHealth() {
+      try {
+        const res = await fetch("/health");
+        if (!res.ok) return;
+        const data = await res.json();
+        const meta = document.getElementById("model-meta");
+        meta.textContent = `Model: ${data.model_type || "Classifier"} | Validation F1: ${data.f1_score ?? "N/A"} | ROC-AUC: ${data.roc_auc ?? "N/A"}`;
+      } catch (_) {
+        document.getElementById("model-meta").textContent = "Model metadata unavailable";
+      }
+    }
+
+    async function analyzeUrl(url) {
+      errorBox.style.display = "none";
+      analyzeBtn.disabled = true;
+      analyzeBtn.textContent = "Analyzing...";
+
+      try {
+        const res = await fetch("/predict", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url }),
+        });
+
+        const payload = await res.json();
+        if (!res.ok) {
+          const msg = payload.detail?.[0]?.msg || payload.detail || "Validation error";
+          throw new Error(msg);
+        }
+
+        renderResults(payload);
+      } catch (err) {
+        results.style.display = "none";
+        errorBox.textContent = err.message || "Failed to analyze URL.";
+        errorBox.style.display = "block";
+      } finally {
+        analyzeBtn.disabled = false;
+        analyzeBtn.textContent = "Analyze URL";
+      }
+    }
+
+    function renderResults(data) {
+      results.style.display = "block";
+
+      const verdictEl = document.getElementById("verdict-value");
+      const scoreEl = document.getElementById("score-value");
+      const levelEl = document.getElementById("level-value");
+      const latencyEl = document.getElementById("latency-value");
+      const meterEl = document.getElementById("risk-meter");
+
+      const pct = (data.risk_score * 100).toFixed(1);
+      const cls = data.risk_level === "high" ? "badge-high" : data.risk_level === "medium" ? "badge-medium" : "badge-safe";
+      const color = data.risk_level === "high" ? "var(--danger)" : data.risk_level === "medium" ? "var(--warn)" : "var(--safe)";
+
+      verdictEl.textContent = data.is_phishing ? "PHISHING" : "BENIGN";
+      verdictEl.className = `stat-value ${cls}`;
+      scoreEl.textContent = `${pct}%`;
+      scoreEl.className = `stat-value ${cls}`;
+      levelEl.textContent = data.risk_level.toUpperCase();
+      levelEl.className = `stat-value ${cls}`;
+      latencyEl.textContent = `${data.latency_ms.toFixed(2)} ms`;
+
+      meterEl.style.width = `${Math.max(4, data.risk_score * 100)}%`;
+      meterEl.style.background = color;
+
+      const triggerList = document.getElementById("trigger-list");
+      triggerList.innerHTML = "";
+      data.top_triggers.forEach((t) => {
+        const item = document.createElement("div");
+        item.className = "trigger-item";
+        item.innerHTML = `
+          <div>
+            <div class="trigger-name">${t.name}</div>
+            <div class="trigger-desc">${t.description}</div>
+          </div>
+          <div class="trigger-val">val: ${t.value}</div>
+        `;
+        triggerList.appendChild(item);
+      });
+
+      const featureGrid = document.getElementById("feature-grid");
+      featureGrid.innerHTML = "";
+      Object.entries(data.features).forEach(([k, v]) => {
+        const kv = document.createElement("div");
+        kv.className = "feature-kv";
+        kv.innerHTML = `<span>${k}</span><span>${v}</span>`;
+        featureGrid.appendChild(kv);
+      });
+    }
+
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      analyzeUrl(urlInput.value);
+    });
+
+    document.querySelectorAll(".chip").forEach((chip) => {
+      chip.addEventListener("click", () => {
+        urlInput.value = chip.dataset.url;
+        analyzeUrl(chip.dataset.url);
+      });
+    });
+
+    loadHealth();
+  </script>
+</body>
+</html>
