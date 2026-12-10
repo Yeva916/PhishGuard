@@ -208,3 +208,5 @@ Triggered on `push` to `main` (after PR approval and merge):
    - **Name:** `RENDER_DEPLOY_HOOK_URL`
    - **Value:** paste the Render Deploy Hook URL.
 6. Merge a PR into `main` to verify `.github/workflows/cd.yml` pushes the image to GHCR and triggers the live Render redeploy automatically.
+
+print("hello")
