@@ -20,6 +20,7 @@ def test_root_serves_html_ui(client: TestClient) -> None:
     assert response.status_code == 200
     assert "text/html" in response.headers["content-type"]
     assert "PhishGuard" in response.text
+    assert "Model Performance &amp; Feature Importance" in response.text
 
 
 def test_health_endpoint(client: TestClient) -> None:
@@ -38,6 +39,10 @@ def test_metrics_endpoint(client: TestClient) -> None:
     payload = response.json()
     assert payload["f1"] >= 0.85
     assert payload["roc_auc"] >= 0.90
+    assert {"tn", "fp", "fn", "tp"} <= set(payload["confusion_matrix"].keys())
+    assert len(payload["top_features"]) >= 5
+    assert len(payload["model_comparison"]) == 3
+    assert sum(1 for row in payload["model_comparison"] if row["selected"]) == 1
 
 
 def test_predict_safe_url(client: TestClient) -> None:
