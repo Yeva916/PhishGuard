@@ -10,7 +10,12 @@ from typing import Any
 import joblib
 import numpy as np
 
-from phishguard.features import FEATURE_DESCRIPTIONS, FEATURE_NAMES, extract_features_dict
+from phishguard.features import (
+    FEATURE_DESCRIPTIONS,
+    FEATURE_NAMES,
+    extract_features_dict,
+    extract_url_anatomy,
+)
 from phishguard.train import get_artifacts_dir, train_and_save
 
 
@@ -37,6 +42,8 @@ class PredictionResult:
     latency_ms: float
     features: dict[str, float]
     top_triggers: list[FeatureTrigger]
+    url_anatomy: dict[str, Any]
+    security_findings: list[str]
 
 
 class PhishGuardPredictor:
@@ -103,10 +110,38 @@ class PhishGuardPredictor:
         triggers.sort(key=lambda item: item.impact_score, reverse=True)
         return triggers[:top_k]
 
+    @staticmethod
+    def _build_security_findings(
+        features: dict[str, float],
+        anatomy: dict[str, Any],
+    ) -> list[str]:
+        """Generate human-readable lexical security observations for the inspected URL."""
+        findings: list[str] = []
+        if features["has_ip_address"] >= 1.0:
+            findings.append("Raw IP literal used as host instead of a registered domain name.")
+        if features["has_at_symbol"] >= 1.0:
+            findings.append("Contains '@' userinfo delimiter often used to mask destination host.")
+        if features["brand_impersonation"] >= 1.0:
+            findings.append("Protected brand name appears outside its official domain.")
+        if features["suspicious_tld"] >= 1.0:
+            findings.append(f"Uses high-abuse top-level domain (.{anatomy['tld']}).")
+        keywords: list[str] = anatomy.get("matched_keywords", [])
+        if keywords:
+            preview = ", ".join(keywords[:5])
+            findings.append(f"Detected {len(keywords)} security/auth keyword(s): {preview}.")
+        if features["is_https"] < 1.0:
+            findings.append("Unencrypted transport (non-HTTPS scheme).")
+        if features["shannon_entropy"] >= 4.2:
+            findings.append(f"Elevated URL entropy ({features['shannon_entropy']:.2f} bits).")
+        if not findings:
+            findings.append("Uses HTTPS with clean domain structure and no lexical anomaly flags.")
+        return findings
+
     def predict(self, url: str) -> PredictionResult:
         """Predict phishing risk and extract top lexical triggers with latency measurement."""
         start = time.perf_counter()
         features = extract_features_dict(url)
+        anatomy = extract_url_anatomy(url)
         vector = np.array([[features[name] for name in self.feature_names]], dtype=np.float64)
         proba = float(self.model.predict_proba(vector)[0][1])
         latency_ms = round((time.perf_counter() - start) * 1000.0, 3)
@@ -124,4 +159,6 @@ class PhishGuardPredictor:
             latency_ms=latency_ms,
             features=features,
             top_triggers=self._compute_top_triggers(features),
+            url_anatomy=anatomy,
+            security_findings=self._build_security_findings(features, anatomy),
         )

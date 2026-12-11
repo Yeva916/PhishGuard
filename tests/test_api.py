@@ -57,6 +57,9 @@ def test_predict_safe_url(client: TestClient) -> None:
     assert payload["latency_ms"] >= 0.0
     assert len(payload["top_triggers"]) == 5
     assert len(payload["features"]) >= 10
+    assert payload["url_anatomy"]["scheme"] == "https"
+    assert payload["url_anatomy"]["hostname"] == "www.github.com"
+    assert len(payload["security_findings"]) >= 1
 
 
 def test_predict_phishing_url(client: TestClient) -> None:
@@ -115,3 +118,38 @@ def test_security_headers_and_head_root(client: TestClient) -> None:
     pred_res = client.post("/predict", json={"url": "https://www.github.com"})
     assert pred_res.headers["cache-control"] == "no-store"
     assert pred_res.headers["x-content-type-options"] == "nosniff"
+
+
+def test_predict_batch_endpoint(client: TestClient) -> None:
+    response = client.post(
+        "/predict/batch",
+        json={
+            "urls": [
+                "https://www.github.com",
+                "http://192.168.1.10/secure-paypal-login-verify.xyz/update",
+            ]
+        },
+    )
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    payload = response.json()
+    assert payload["total_urls"] == 2
+    assert payload["benign_count"] == 1
+    assert payload["phishing_count"] == 1
+    assert payload["total_latency_ms"] >= 0.0
+    assert len(payload["results"]) == 2
+
+
+@pytest.mark.parametrize(
+    "bad_batch",
+    [
+        {"urls": []},
+        {"urls": ["   "]},
+        {"urls": ["https://www.github.com"] * 26},
+    ],
+)
+def test_predict_batch_rejects_invalid_payloads(
+    client: TestClient, bad_batch: dict
+) -> None:
+    response = client.post("/predict/batch", json=bad_batch)
+    assert response.status_code == 422

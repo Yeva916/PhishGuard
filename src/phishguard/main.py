@@ -11,7 +11,7 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field, field_validator
 
 from phishguard import __version__
-from phishguard.predictor import PhishGuardPredictor
+from phishguard.predictor import PhishGuardPredictor, PredictionResult
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
@@ -46,6 +46,16 @@ class TriggerFeatureResponse(BaseModel):
     description: str
 
 
+class UrlAnatomyResponse(BaseModel):
+    """Parsed structural breakdown of an analyzed URL."""
+
+    scheme: str
+    hostname: str
+    tld: str
+    path: str
+    matched_keywords: list[str]
+
+
 class PredictResponse(BaseModel):
     """Structured phishing detection response with risk score, latency, and triggers."""
 
@@ -55,8 +65,44 @@ class PredictResponse(BaseModel):
     risk_score: float = Field(..., ge=0.0, le=1.0)
     risk_level: str
     latency_ms: float = Field(..., ge=0.0)
+    url_anatomy: UrlAnatomyResponse
+    security_findings: list[str]
     top_triggers: list[TriggerFeatureResponse]
     features: dict[str, float]
+
+
+class BatchPredictRequest(BaseModel):
+    """Request payload for scanning multiple URLs in one API call."""
+
+    urls: list[str] = Field(
+        ...,
+        min_length=1,
+        max_length=25,
+        description="List of 1 to 25 URLs to inspect.",
+    )
+
+    @field_validator("urls")
+    @classmethod
+    def validate_urls(cls, values: list[str]) -> list[str]:
+        cleaned: list[str] = []
+        for item in values:
+            stripped = item.strip()
+            if not stripped:
+                raise ValueError("Batch URLs must not contain empty or whitespace-only entries.")
+            if len(stripped) > 2048:
+                raise ValueError("Each URL must be at most 2048 characters.")
+            cleaned.append(stripped)
+        return cleaned
+
+
+class BatchPredictResponse(BaseModel):
+    """Aggregated summary and per-URL predictions for a batch scan."""
+
+    total_urls: int
+    phishing_count: int
+    benign_count: int
+    total_latency_ms: float = Field(..., ge=0.0)
+    results: list[PredictResponse]
 
 
 class HealthResponse(BaseModel):
@@ -95,7 +141,7 @@ async def add_security_headers(request: Request, call_next):
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
-    if request.url.path == "/predict":
+    if request.url.path.startswith("/predict"):
         response.headers["Cache-Control"] = "no-store"
     return response
 
@@ -139,11 +185,7 @@ async def model_metrics(request: Request) -> dict[str, Any]:
     return predictor.metrics
 
 
-@app.post("/predict", response_model=PredictResponse, tags=["Inference"])
-async def predict_url(payload: PredictRequest, request: Request) -> PredictResponse:
-    """Analyze a URL in real time and return its phishing risk score and triggering features."""
-    predictor = _get_predictor(request)
-    result = predictor.predict(payload.url)
+def _to_predict_response(result: PredictionResult) -> PredictResponse:
     return PredictResponse(
         url=result.url,
         is_phishing=result.is_phishing,
@@ -151,6 +193,8 @@ async def predict_url(payload: PredictRequest, request: Request) -> PredictRespo
         risk_score=result.risk_score,
         risk_level=result.risk_level,
         latency_ms=result.latency_ms,
+        url_anatomy=UrlAnatomyResponse(**result.url_anatomy),
+        security_findings=result.security_findings,
         top_triggers=[
             TriggerFeatureResponse(
                 name=t.name,
@@ -162,4 +206,27 @@ async def predict_url(payload: PredictRequest, request: Request) -> PredictRespo
             for t in result.top_triggers
         ],
         features=result.features,
+    )
+
+
+@app.post("/predict", response_model=PredictResponse, tags=["Inference"])
+async def predict_url(payload: PredictRequest, request: Request) -> PredictResponse:
+    """Analyze a URL in real time and return its phishing risk score and triggering features."""
+    predictor = _get_predictor(request)
+    return _to_predict_response(predictor.predict(payload.url))
+
+
+@app.post("/predict/batch", response_model=BatchPredictResponse, tags=["Inference"])
+async def predict_batch(payload: BatchPredictRequest, request: Request) -> BatchPredictResponse:
+    """Analyze up to 25 URLs in a single request and return aggregate risk counts."""
+    predictor = _get_predictor(request)
+    results = [_to_predict_response(predictor.predict(url)) for url in payload.urls]
+    phishing_count = sum(1 for item in results if item.is_phishing)
+    total_latency = round(sum(item.latency_ms for item in results), 3)
+    return BatchPredictResponse(
+        total_urls=len(results),
+        phishing_count=phishing_count,
+        benign_count=len(results) - phishing_count,
+        total_latency_ms=total_latency,
+        results=results,
     )
