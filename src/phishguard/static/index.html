@@ -408,26 +408,43 @@
       meterEl.style.background = color;
 
       const triggerList = document.getElementById("trigger-list");
-      triggerList.innerHTML = "";
+      triggerList.replaceChildren();
       data.top_triggers.forEach((t) => {
         const item = document.createElement("div");
         item.className = "trigger-item";
-        item.innerHTML = `
-          <div>
-            <div class="trigger-name">${t.name}</div>
-            <div class="trigger-desc">${t.description}</div>
-          </div>
-          <div class="trigger-val">val: ${t.value}</div>
-        `;
+
+        const info = document.createElement("div");
+        const nameEl = document.createElement("div");
+        nameEl.className = "trigger-name";
+        nameEl.textContent = t.name;
+
+        const descEl = document.createElement("div");
+        descEl.className = "trigger-desc";
+        descEl.textContent = t.description;
+
+        info.append(nameEl, descEl);
+
+        const valEl = document.createElement("div");
+        valEl.className = "trigger-val";
+        valEl.textContent = `val: ${t.value}`;
+
+        item.append(info, valEl);
         triggerList.appendChild(item);
       });
 
       const featureGrid = document.getElementById("feature-grid");
-      featureGrid.innerHTML = "";
+      featureGrid.replaceChildren();
       Object.entries(data.features).forEach(([k, v]) => {
         const kv = document.createElement("div");
         kv.className = "feature-kv";
-        kv.innerHTML = `<span>${k}</span><span>${v}</span>`;
+
+        const keyEl = document.createElement("span");
+        keyEl.textContent = k;
+
+        const numEl = document.createElement("span");
+        numEl.textContent = String(v);
+
+        kv.append(keyEl, numEl);
         featureGrid.appendChild(kv);
       });
     }
