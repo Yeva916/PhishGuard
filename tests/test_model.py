@@ -38,6 +38,8 @@ def test_model_performance_gates(trained_artifacts: tuple[Path, dict]) -> None:
     assert metrics["dataset_size"] >= 2000
     assert saved_metrics["f1"] >= 0.85
     assert saved_metrics["roc_auc"] >= 0.90
+    assert len(saved_metrics["model_comparison"]) == 3
+    assert sum(1 for row in saved_metrics["model_comparison"] if row["selected"]) == 1
 
 
 def test_behavioral_sanity_checks(trained_artifacts: tuple[Path, dict]) -> None:
