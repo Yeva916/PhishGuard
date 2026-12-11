@@ -250,6 +250,134 @@
     }
     .feature-kv span:first-child { color: var(--muted); }
 
+    .section-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      margin-bottom: 1rem;
+    }
+
+    .model-badge {
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      padding: 0.28rem 0.7rem;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.12);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      color: var(--accent);
+    }
+
+    .metrics-kpis {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+      gap: 0.75rem;
+      margin-bottom: 1.25rem;
+    }
+
+    .kpi-card {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0.85rem 1rem;
+    }
+    .kpi-card .stat-value { font-size: 1.25rem; color: var(--text); }
+
+    .insights-split {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 1.25rem;
+      margin-bottom: 1.25rem;
+    }
+
+    .subpanel {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1rem;
+    }
+
+    .subpanel h3 {
+      font-size: 0.88rem;
+      font-weight: 600;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      margin-bottom: 0.85rem;
+    }
+
+    .cm-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 0.65rem;
+    }
+
+    .cm-cell {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.75rem;
+      text-align: center;
+    }
+    .cm-good { border-color: rgba(34, 197, 94, 0.4); background: rgba(34, 197, 94, 0.08); }
+    .cm-err { border-color: rgba(239, 68, 68, 0.35); background: rgba(239, 68, 68, 0.06); }
+    .cm-num { font-size: 1.35rem; font-weight: 700; font-family: var(--mono); }
+    .cm-label { font-size: 0.74rem; color: var(--muted); margin-top: 0.15rem; }
+
+    .imp-list { display: grid; gap: 0.55rem; }
+    .imp-row { display: grid; gap: 0.25rem; }
+    .imp-meta {
+      display: flex;
+      justify-content: space-between;
+      font-family: var(--mono);
+      font-size: 0.76rem;
+    }
+    .imp-meta span:first-child { color: var(--text); }
+    .imp-meta span:last-child { color: var(--muted); }
+    .imp-track {
+      height: 6px;
+      background: var(--bg);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .imp-fill {
+      height: 100%;
+      background: linear-gradient(90deg, #0ea5e9, #6366f1);
+      border-radius: 999px;
+    }
+
+    .table-wrap { overflow-x: auto; }
+    table.cmp-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.84rem;
+    }
+    .cmp-table th, .cmp-table td {
+      text-align: left;
+      padding: 0.6rem 0.7rem;
+      border-bottom: 1px solid var(--border);
+    }
+    .cmp-table th {
+      color: var(--muted);
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .cmp-table td { font-family: var(--mono); }
+    .cmp-table td:first-child { font-family: var(--sans); font-weight: 600; }
+    .active-pill {
+      display: inline-block;
+      font-family: var(--sans);
+      font-size: 0.72rem;
+      font-weight: 600;
+      padding: 0.15rem 0.55rem;
+      border-radius: 999px;
+      background: rgba(34, 197, 94, 0.15);
+      color: var(--safe);
+      border: 1px solid rgba(34, 197, 94, 0.4);
+    }
+
     .footer-meta {
       text-align: center;
       color: var(--muted);
@@ -330,6 +458,50 @@
         <summary>Inspect all 22 extracted lexical features</summary>
         <div id="feature-grid" class="feature-grid"></div>
       </details>
+    </section>
+
+    <section id="model-dashboard" class="card">
+      <div class="section-header">
+        <div>
+          <h2>Model Performance &amp; Feature Importance</h2>
+          <div id="dataset-summary" class="subtitle">Loading evaluation metrics from /metrics...</div>
+        </div>
+        <span id="active-model-badge" class="model-badge">Loading...</span>
+      </div>
+
+      <div id="metrics-kpis" class="metrics-kpis"></div>
+
+      <div class="insights-split">
+        <div class="subpanel">
+          <h3>Confusion Matrix (Test Split)</h3>
+          <div id="confusion-matrix" class="cm-grid"></div>
+        </div>
+        <div class="subpanel">
+          <h3>Top Learned Lexical Features</h3>
+          <div id="global-importances" class="imp-list"></div>
+        </div>
+      </div>
+
+      <div class="subpanel">
+        <h3>Model Benchmark Comparison</h3>
+        <div class="table-wrap">
+          <table class="cmp-table">
+            <thead>
+              <tr>
+                <th>Model</th>
+                <th>Accuracy</th>
+                <th>Precision</th>
+                <th>Recall</th>
+                <th>F1</th>
+                <th>ROC-AUC</th>
+                <th>Train Time</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody id="comparison-body"></tbody>
+          </table>
+        </div>
+      </div>
     </section>
 
     <div id="model-meta" class="footer-meta">Loading model status...</div>
@@ -461,7 +633,123 @@
       });
     });
 
+    async function loadMetricsDashboard() {
+      try {
+        const res = await fetch("/metrics");
+        if (!res.ok) return;
+        const m = await res.json();
+
+        document.getElementById("active-model-badge").textContent = m.model_type || "Classifier";
+        document.getElementById("dataset-summary").textContent =
+          `${m.dataset_size ?? 0} URLs (${m.train_size ?? 0} train / ${m.test_size ?? 0} test) • ${m.feature_count ?? 0} lexical features`;
+
+        const kpiDefs = [
+          ["Accuracy", m.accuracy != null ? `${(m.accuracy * 100).toFixed(2)}%` : "N/A"],
+          ["Precision", m.precision != null ? `${(m.precision * 100).toFixed(2)}%` : "N/A"],
+          ["Recall", m.recall != null ? `${(m.recall * 100).toFixed(2)}%` : "N/A"],
+          ["F1-Score", m.f1 != null ? `${(m.f1 * 100).toFixed(2)}%` : "N/A"],
+          ["ROC-AUC", m.roc_auc != null ? m.roc_auc.toFixed(4) : "N/A"],
+        ];
+        const kpiGrid = document.getElementById("metrics-kpis");
+        kpiGrid.replaceChildren();
+        kpiDefs.forEach(([label, value]) => {
+          const card = document.createElement("div");
+          card.className = "kpi-card";
+          const lbl = document.createElement("div");
+          lbl.className = "stat-label";
+          lbl.textContent = label;
+          const val = document.createElement("div");
+          val.className = "stat-value";
+          val.textContent = value;
+          card.append(lbl, val);
+          kpiGrid.appendChild(card);
+        });
+
+        const cm = m.confusion_matrix || {};
+        const cmCells = [
+          ["True Negative (Safe)", cm.tn ?? 0, "cm-good"],
+          ["False Positive", cm.fp ?? 0, "cm-err"],
+          ["False Negative", cm.fn ?? 0, "cm-err"],
+          ["True Positive (Phish)", cm.tp ?? 0, "cm-good"],
+        ];
+        const cmGrid = document.getElementById("confusion-matrix");
+        cmGrid.replaceChildren();
+        cmCells.forEach(([label, count, cls]) => {
+          const cell = document.createElement("div");
+          cell.className = `cm-cell ${cls}`;
+          const num = document.createElement("div");
+          num.className = "cm-num";
+          num.textContent = String(count);
+          const lbl = document.createElement("div");
+          lbl.className = "cm-label";
+          lbl.textContent = label;
+          cell.append(num, lbl);
+          cmGrid.appendChild(cell);
+        });
+
+        const impList = document.getElementById("global-importances");
+        impList.replaceChildren();
+        const entries = Object.entries(m.top_features || {});
+        const maxImp = entries.length ? Math.max(...entries.map(([, v]) => v), 0.01) : 1;
+        entries.forEach(([name, score]) => {
+          const row = document.createElement("div");
+          row.className = "imp-row";
+          const meta = document.createElement("div");
+          meta.className = "imp-meta";
+          const nameSpan = document.createElement("span");
+          nameSpan.textContent = name;
+          const pctSpan = document.createElement("span");
+          pctSpan.textContent = `${(score * 100).toFixed(1)}%`;
+          meta.append(nameSpan, pctSpan);
+
+          const track = document.createElement("div");
+          track.className = "imp-track";
+          const fill = document.createElement("div");
+          fill.className = "imp-fill";
+          fill.style.width = `${Math.max(4, (score / maxImp) * 100)}%`;
+          track.appendChild(fill);
+
+          row.append(meta, track);
+          impList.appendChild(row);
+        });
+
+        const tbody = document.getElementById("comparison-body");
+        tbody.replaceChildren();
+        (m.model_comparison || []).forEach((row) => {
+          const tr = document.createElement("tr");
+          const cells = [
+            row.model_name,
+            `${(row.accuracy * 100).toFixed(2)}%`,
+            `${(row.precision * 100).toFixed(2)}%`,
+            `${(row.recall * 100).toFixed(2)}%`,
+            `${(row.f1 * 100).toFixed(2)}%`,
+            row.roc_auc.toFixed(4),
+            `${row.train_time_ms.toFixed(1)} ms`,
+          ];
+          cells.forEach((text) => {
+            const td = document.createElement("td");
+            td.textContent = text;
+            tr.appendChild(td);
+          });
+          const statusTd = document.createElement("td");
+          if (row.selected) {
+            const pill = document.createElement("span");
+            pill.className = "active-pill";
+            pill.textContent = "Active";
+            statusTd.appendChild(pill);
+          } else {
+            statusTd.textContent = "Benchmarked";
+          }
+          tr.appendChild(statusTd);
+          tbody.appendChild(tr);
+        });
+      } catch (_) {
+        document.getElementById("dataset-summary").textContent = "Metrics unavailable.";
+      }
+    }
+
     loadHealth();
+    loadMetricsDashboard();
   </script>
 </body>
 </html>

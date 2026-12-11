@@ -5,13 +5,16 @@ from __future__ import annotations
 import json
 import os
 import random
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import joblib
 import numpy as np
-from sklearn.ensemble import RandomForestClassifier
+from sklearn.ensemble import HistGradientBoostingClassifier, RandomForestClassifier
+from sklearn.inspection import permutation_importance
+from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import (
     accuracy_score,
     confusion_matrix,
@@ -21,6 +24,8 @@ from sklearn.metrics import (
     roc_auc_score,
 )
 from sklearn.model_selection import train_test_split
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import StandardScaler
 
 from phishguard.features import FEATURE_NAMES, extract_feature_vector
 
@@ -57,6 +62,10 @@ BENIGN_DOMAINS: tuple[str, ...] = (
     "postgresql.org",
     "redis.io",
     "openai.com",
+    "developer-portal.io",
+    "cloud-status.net",
+    "support-docs.org",
+    "auth-guides.dev",
 )
 
 BENIGN_PATHS: tuple[str, ...] = (
@@ -163,6 +172,7 @@ def generate_dataset(n_samples: int = 2600, seed: int = SEED) -> tuple[list[str]
     curated_benign = [
         "https://www.github.com",
         "https://github.com/Yeva916/PhishGuard",
+        "https://github.com/login",
         "https://docs.python.org/3/",
         "https://docs.python.org/3/library/stdtypes.html",
         "https://fastapi.tiangolo.com/tutorial/",
@@ -175,6 +185,7 @@ def generate_dataset(n_samples: int = 2600, seed: int = SEED) -> tuple[list[str]
         "https://en.wikipedia.org/wiki/Phishing",
         "https://stackoverflow.com/questions/tagged/python",
         "https://pypi.org/project/fastapi/",
+        "https://stripe.com/docs/api/authentication",
         "http://example.com/about",
     ]
 
@@ -194,24 +205,44 @@ def generate_dataset(n_samples: int = 2600, seed: int = SEED) -> tuple[list[str]
     ]
 
     benign_urls: list[str] = list(curated_benign)
+    benign_words = ("portal", "docs", "cloud", "app", "api", "status", "dev", "blog", "learn")
     while len(benign_urls) < half:
         domain = rng.choice(BENIGN_DOMAINS)
         path = rng.choice(BENIGN_PATHS)
-        scheme = "https" if rng.random() < 0.92 else "http"
-        if rng.random() < 0.2 and not domain.startswith("www.") and domain.count(".") == 1:
+        scheme = "https" if rng.random() < 0.88 else "http"
+        if rng.random() < 0.25:
+            # Realistic varied project/company domains so test split isn't memorized by exact host
+            w1, w2 = rng.sample(benign_words, 2)
+            tld = rng.choice(("com", "org", "io", "dev", "net"))
+            domain = f"{w1}-{w2}-{_random_slug(rng, 3, 5)}.{tld}"
+        elif rng.random() < 0.22 and not domain.startswith("www.") and domain.count(".") == 1:
             domain = f"www.{domain}"
-        if rng.random() < 0.15:
+        # Realistic benign auth/security docs & query URLs that overlap lexically with phishing
+        roll = rng.random()
+        if roll < 0.14:
+            t1, t2 = rng.sample(["login", "security", "account", "auth", "support", "update"], 2)
+            path = f"/docs/{t1}-{t2}/guide-{rng.randint(1, 50)}?ref={rng.randint(10, 999)}"
+        elif roll < 0.22:
+            path = f"/{rng.choice(['account', 'security', 'auth'])}-{_random_slug(rng, 5, 9)}"
+        elif roll < 0.36:
             path = f"{path}?utm_source=docs&id={rng.randint(10, 9999)}"
         benign_urls.append(f"{scheme}://{domain}{path}")
 
     phishing_urls: list[str] = list(curated_phishing)
-    patterns = ("brand_subdomain", "ip_host", "token_combo", "at_redirect", "long_obfuscated")
+    patterns = (
+        "brand_subdomain",
+        "ip_host",
+        "token_combo",
+        "at_redirect",
+        "long_obfuscated",
+        "stealth_com",
+    )
     while len(phishing_urls) < half:
         pattern = rng.choice(patterns)
         brand = rng.choice(PHISHING_BRANDS)
         t1, t2 = rng.sample(PHISHING_TOKENS, 2)
         tld = rng.choice(PHISHING_TLDS)
-        scheme = "http" if rng.random() < 0.78 else "https"
+        scheme = "http" if rng.random() < 0.72 else "https"
 
         if pattern == "brand_subdomain":
             sub = f"{brand}.{t1}-{_random_slug(rng, 4, 8)}"
@@ -236,6 +267,17 @@ def generate_dataset(n_samples: int = 2600, seed: int = SEED) -> tuple[list[str]
         elif pattern == "at_redirect":
             host = f"{t1}-{_random_slug(rng, 5, 10)}.{tld}"
             url = f"http://www.{brand}.com@{host}/{t2}/{_random_slug(rng, 6, 10)}"
+        elif pattern == "stealth_com":
+            # Harder phishing URLs using HTTPS and .com/.net without raw IPs
+            if rng.random() < 0.45:
+                host = f"{_random_slug(rng, 5, 8)}{t1}.{rng.choice(['com', 'net'])}"
+                url = f"https://{host}/account?id={rng.randint(10, 999)}"
+            elif rng.random() < 0.7:
+                host = f"{t1}.{_random_slug(rng, 4, 7)}.{rng.choice(['com', 'net'])}"
+                url = f"https://{host}/portal/index.html"
+            else:
+                host = f"{t1}-portal-{rng.randint(10, 99)}.{rng.choice(['com', 'net'])}"
+                url = f"https://{host}/{t2}?session={_random_slug(rng, 6, 10)}"
         else:
             sub = ".".join(_random_slug(rng, 4, 8) for _ in range(rng.randint(2, 4)))
             host = f"{sub}.{brand}-{t1}.{tld}"
@@ -254,8 +296,75 @@ def generate_dataset(n_samples: int = 2600, seed: int = SEED) -> tuple[list[str]
     return list(shuffled_urls), list(shuffled_labels)
 
 
+def _build_candidates() -> list[tuple[str, Any]]:
+    """Return candidate scikit-learn estimators to benchmark on the same split."""
+    return [
+        (
+            "RandomForestClassifier",
+            RandomForestClassifier(
+                n_estimators=120,
+                max_depth=16,
+                min_samples_leaf=2,
+                random_state=SEED,
+                n_jobs=1,
+            ),
+        ),
+        (
+            "HistGradientBoostingClassifier",
+            HistGradientBoostingClassifier(
+                max_iter=150,
+                max_depth=8,
+                learning_rate=0.08,
+                random_state=SEED,
+            ),
+        ),
+        (
+            "LogisticRegression",
+            Pipeline(
+                [
+                    ("scaler", StandardScaler()),
+                    ("clf", LogisticRegression(max_iter=1000, random_state=SEED)),
+                ]
+            ),
+        ),
+    ]
+
+
+def _extract_importances(
+    model: Any,
+    x_test: np.ndarray,
+    y_test: np.ndarray,
+) -> dict[str, float]:
+    """Extract normalized feature importances from tree models or via permutation importance."""
+    if hasattr(model, "feature_importances_"):
+        raw = np.asarray(model.feature_importances_, dtype=np.float64)
+    else:
+        perm = permutation_importance(
+            model,
+            x_test,
+            y_test,
+            n_repeats=5,
+            random_state=SEED,
+            n_jobs=1,
+        )
+        raw = np.maximum(perm.importances_mean, 0.0)
+
+    total = float(raw.sum())
+    if total > 0:
+        raw = raw / total
+
+    return {
+        name: round(float(imp), 6)
+        for name, imp in sorted(
+            zip(FEATURE_NAMES, raw, strict=True),
+            key=lambda item: item[1],
+            reverse=True,
+        )
+    }
+
+
 def train_and_save(artifacts_dir: Path | None = None, n_samples: int = 2600) -> dict[str, Any]:
-    """Train the PhishGuard classifier, evaluate on a 20% test split, and save artifacts."""
+    """Train and benchmark classifiers, evaluate on a 20% test split, and save artifacts."""
     target_dir = artifacts_dir or get_artifacts_dir()
     target_dir.mkdir(parents=True, exist_ok=True)
 
@@ -271,28 +380,42 @@ def train_and_save(artifacts_dir: Path | None = None, n_samples: int = 2600) -> 
         stratify=y,
     )
 
-    model = RandomForestClassifier(
-        n_estimators=120,
-        max_depth=16,
-        min_samples_leaf=2,
-        random_state=SEED,
-        n_jobs=1,
-    )
-    model.fit(x_train, y_train)
+    model_comparison: list[dict[str, Any]] = []
+    best_entry: dict[str, Any] | None = None
 
-    y_pred = model.predict(x_test)
-    y_prob = model.predict_proba(x_test)[:, 1]
+    for name, estimator in _build_candidates():
+        t0 = time.perf_counter()
+        estimator.fit(x_train, y_train)
+        train_time_ms = round((time.perf_counter() - t0) * 1000.0, 2)
 
-    tn, fp, fn, tp = confusion_matrix(y_test, y_pred).ravel()
+        y_pred = estimator.predict(x_test)
+        y_prob = estimator.predict_proba(x_test)[:, 1]
+        tn, fp, fn, tp = confusion_matrix(y_test, y_pred).ravel()
 
-    feature_importances = {
-        name: round(float(imp), 6)
-        for name, imp in sorted(
-            zip(FEATURE_NAMES, model.feature_importances_, strict=True),
-            key=lambda item: item[1],
-            reverse=True,
-        )
-    }
+        entry = {
+            "model_name": name,
+            "accuracy": round(float(accuracy_score(y_test, y_pred)), 4),
+            "precision": round(float(precision_score(y_test, y_pred)), 4),
+            "recall": round(float(recall_score(y_test, y_pred)), 4),
+            "f1": round(float(f1_score(y_test, y_pred)), 4),
+            "roc_auc": round(float(roc_auc_score(y_test, y_prob)), 4),
+            "train_time_ms": train_time_ms,
+            "confusion_matrix": {"tn": int(tn), "fp": int(fp), "fn": int(fn), "tp": int(tp)},
+            "_estimator": estimator,
+        }
+        model_comparison.append(entry)
+
+        if best_entry is None or (entry["f1"], entry["roc_auc"]) > (
+            best_entry["f1"],
+            best_entry["roc_auc"],
+        ):
+            best_entry = entry
+
+    assert best_entry is not None
+    best_model = best_entry["_estimator"]
+    best_name = best_entry["model_name"]
+
+    feature_importances = _extract_importances(best_model, x_test, y_test)
 
     benign_mask = y_train == 0
     benign_means = {
@@ -304,24 +427,39 @@ def train_and_save(artifacts_dir: Path | None = None, n_samples: int = 2600) -> 
         for name, val in zip(FEATURE_NAMES, x_train.std(axis=0), strict=True)
     }
 
+    comparison_summary = [
+        {
+            "model_name": item["model_name"],
+            "accuracy": item["accuracy"],
+            "precision": item["precision"],
+            "recall": item["recall"],
+            "f1": item["f1"],
+            "roc_auc": item["roc_auc"],
+            "train_time_ms": item["train_time_ms"],
+            "selected": item["model_name"] == best_name,
+        }
+        for item in model_comparison
+    ]
+
     metrics: dict[str, Any] = {
-        "model_type": "RandomForestClassifier",
+        "model_type": best_name,
         "trained_at_utc": datetime.now(UTC).isoformat(),
         "dataset_size": int(len(urls)),
         "train_size": int(len(x_train)),
         "test_size": int(len(x_test)),
         "feature_count": len(FEATURE_NAMES),
-        "accuracy": round(float(accuracy_score(y_test, y_pred)), 4),
-        "precision": round(float(precision_score(y_test, y_pred)), 4),
-        "recall": round(float(recall_score(y_test, y_pred)), 4),
-        "f1": round(float(f1_score(y_test, y_pred)), 4),
-        "roc_auc": round(float(roc_auc_score(y_test, y_prob)), 4),
-        "confusion_matrix": {"tn": int(tn), "fp": int(fp), "fn": int(fn), "tp": int(tp)},
+        "accuracy": best_entry["accuracy"],
+        "precision": best_entry["precision"],
+        "recall": best_entry["recall"],
+        "f1": best_entry["f1"],
+        "roc_auc": best_entry["roc_auc"],
+        "confusion_matrix": best_entry["confusion_matrix"],
         "top_features": dict(list(feature_importances.items())[:8]),
+        "model_comparison": comparison_summary,
     }
 
     bundle = {
-        "model": model,
+        "model": best_model,
         "feature_names": list(FEATURE_NAMES),
         "feature_importances": feature_importances,
         "benign_means": benign_means,
