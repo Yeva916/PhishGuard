@@ -280,3 +280,29 @@ def extract_feature_vector(url: str) -> list[float]:
     """Extract ordered numeric feature vector matching FEATURE_NAMES."""
     features = extract_features_dict(url)
     return [features[name] for name in FEATURE_NAMES]
+
+
+def extract_url_anatomy(url: str) -> dict[str, str | list[str]]:
+    """Decompose a URL into structural parts and matched suspicious tokens for UI inspection."""
+    cleaned = (url or "").strip()
+    lower_url = cleaned.lower()
+    scheme, hostname, path = _safe_parse(cleaned)
+    is_ip = _is_ip_host(hostname)
+    host_parts = [p for p in hostname.split(".") if p]
+
+    if is_ip:
+        tld = "ip-literal"
+    elif len(host_parts) >= 2:
+        tld = host_parts[-1]
+    else:
+        tld = "(none)"
+
+    matched_keywords = [kw for kw in SUSPICIOUS_KEYWORDS if kw in lower_url]
+
+    return {
+        "scheme": scheme or "(none)",
+        "hostname": hostname or "(none)",
+        "tld": tld,
+        "path": path or "/",
+        "matched_keywords": matched_keywords,
+    }
