@@ -378,6 +378,97 @@
       border: 1px solid rgba(34, 197, 94, 0.4);
     }
 
+    .phish-pill {
+      display: inline-block;
+      font-family: var(--sans);
+      font-size: 0.72rem;
+      font-weight: 600;
+      padding: 0.15rem 0.55rem;
+      border-radius: 999px;
+      background: rgba(239, 68, 68, 0.15);
+      color: var(--danger);
+      border: 1px solid rgba(239, 68, 68, 0.4);
+    }
+
+    .anatomy-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 0.65rem;
+      margin-bottom: 1rem;
+    }
+
+    .anatomy-cell {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.6rem 0.75rem;
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      word-break: break-all;
+    }
+    .anatomy-cell span {
+      display: block;
+      font-family: var(--sans);
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      margin-bottom: 0.2rem;
+    }
+
+    .findings-list {
+      list-style: none;
+      display: grid;
+      gap: 0.45rem;
+      margin-bottom: 1.25rem;
+    }
+    .findings-list li {
+      padding: 0.55rem 0.8rem;
+      border-radius: 8px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      font-size: 0.85rem;
+      color: var(--text);
+    }
+
+    textarea.batch-input {
+      width: 100%;
+      min-height: 110px;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0.85rem 1rem;
+      font-family: var(--mono);
+      font-size: 0.84rem;
+      resize: vertical;
+      outline: none;
+      margin-bottom: 0.85rem;
+    }
+    textarea.batch-input:focus { border-color: var(--accent); }
+
+    .batch-actions {
+      display: flex;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+      align-items: center;
+      margin-bottom: 1rem;
+    }
+
+    button.secondary {
+      background: var(--surface-alt);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0.85rem 1.15rem;
+      font-weight: 600;
+      font-size: 0.9rem;
+      cursor: pointer;
+    }
+    button.secondary:hover { border-color: var(--accent); }
+
+    #batch-results { display: none; margin-top: 0.75rem; }
+
     .footer-meta {
       text-align: center;
       color: var(--muted);
@@ -451,6 +542,10 @@
         <div id="risk-meter" class="meter-fill"></div>
       </div>
 
+      <h2>URL Anatomy &amp; Security Findings</h2>
+      <div id="url-anatomy" class="anatomy-grid"></div>
+      <ul id="security-findings" class="findings-list"></ul>
+
       <h2>Top Triggering Lexical Features</h2>
       <div id="trigger-list" class="trigger-list"></div>
 
@@ -458,6 +553,41 @@
         <summary>Inspect all 22 extracted lexical features</summary>
         <div id="feature-grid" class="feature-grid"></div>
       </details>
+    </section>
+
+    <section id="batch-scanner" class="card">
+      <div class="section-header">
+        <div>
+          <h2>Batch URL Scanner</h2>
+          <div class="subtitle">Inspect up to 25 URLs simultaneously via POST /predict/batch</div>
+        </div>
+      </div>
+      <textarea
+        id="batch-input"
+        class="batch-input"
+        placeholder="Enter one URL per line..."
+      ></textarea>
+      <div class="batch-actions">
+        <button id="batch-scan-btn" class="primary" type="button">Scan Batch</button>
+        <button id="batch-sample-btn" class="secondary" type="button">Load Mixed Samples</button>
+      </div>
+      <div id="batch-error" class="error-banner"></div>
+      <div id="batch-results">
+        <div id="batch-summary" class="metrics-kpis"></div>
+        <div class="table-wrap">
+          <table class="cmp-table">
+            <thead>
+              <tr>
+                <th>URL</th>
+                <th>Verdict</th>
+                <th>Risk Score</th>
+                <th>Latency</th>
+              </tr>
+            </thead>
+            <tbody id="batch-body"></tbody>
+          </table>
+        </div>
+      </div>
     </section>
 
     <section id="model-dashboard" class="card">
@@ -578,6 +708,34 @@
 
       meterEl.style.width = `${Math.max(4, data.risk_score * 100)}%`;
       meterEl.style.background = color;
+
+      const anatomyGrid = document.getElementById("url-anatomy");
+      anatomyGrid.replaceChildren();
+      const anatomy = data.url_anatomy || {};
+      const anatomyItems = [
+        ["Scheme", anatomy.scheme || "(none)"],
+        ["Hostname", anatomy.hostname || "(none)"],
+        ["TLD", anatomy.tld || "(none)"],
+        ["Path", anatomy.path || "/"],
+        ["Flagged Tokens", (anatomy.matched_keywords || []).join(", ") || "none"],
+      ];
+      anatomyItems.forEach(([label, val]) => {
+        const cell = document.createElement("div");
+        cell.className = "anatomy-cell";
+        const span = document.createElement("span");
+        span.textContent = label;
+        const text = document.createTextNode(val);
+        cell.append(span, text);
+        anatomyGrid.appendChild(cell);
+      });
+
+      const findingsList = document.getElementById("security-findings");
+      findingsList.replaceChildren();
+      (data.security_findings || []).forEach((finding) => {
+        const li = document.createElement("li");
+        li.textContent = finding;
+        findingsList.appendChild(li);
+      });
 
       const triggerList = document.getElementById("trigger-list");
       triggerList.replaceChildren();
@@ -747,6 +905,103 @@
         document.getElementById("dataset-summary").textContent = "Metrics unavailable.";
       }
     }
+
+    const batchInput = document.getElementById("batch-input");
+    const batchScanBtn = document.getElementById("batch-scan-btn");
+    const batchSampleBtn = document.getElementById("batch-sample-btn");
+    const batchError = document.getElementById("batch-error");
+    const batchResults = document.getElementById("batch-results");
+
+    batchSampleBtn.addEventListener("click", () => {
+      batchInput.value = [
+        "https://www.github.com",
+        "https://docs.python.org/3/",
+        "http://192.168.1.10/secure-paypal-login-verify.xyz/update",
+        "https://paypal.com.verify-account-update.xyz/login",
+      ].join("\n");
+    });
+
+    batchScanBtn.addEventListener("click", async () => {
+      batchError.style.display = "none";
+      const urls = batchInput.value
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean);
+
+      if (!urls.length) {
+        batchError.textContent = "Please enter at least one URL (one per line).";
+        batchError.style.display = "block";
+        return;
+      }
+
+      batchScanBtn.disabled = true;
+      batchScanBtn.textContent = "Scanning...";
+      try {
+        const res = await fetch("/predict/batch", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ urls }),
+        });
+        const payload = await res.json();
+        if (!res.ok) {
+          const msg = payload.detail?.[0]?.msg || payload.detail || "Batch validation error";
+          throw new Error(msg);
+        }
+
+        const summary = document.getElementById("batch-summary");
+        summary.replaceChildren();
+        [
+          ["Total Scanned", String(payload.total_urls)],
+          ["Phishing", String(payload.phishing_count)],
+          ["Benign", String(payload.benign_count)],
+          ["Total Latency", `${payload.total_latency_ms.toFixed(2)} ms`],
+        ].forEach(([label, value]) => {
+          const card = document.createElement("div");
+          card.className = "kpi-card";
+          const lbl = document.createElement("div");
+          lbl.className = "stat-label";
+          lbl.textContent = label;
+          const val = document.createElement("div");
+          val.className = "stat-value";
+          val.textContent = value;
+          card.append(lbl, val);
+          summary.appendChild(card);
+        });
+
+        const tbody = document.getElementById("batch-body");
+        tbody.replaceChildren();
+        payload.results.forEach((item) => {
+          const tr = document.createElement("tr");
+
+          const urlTd = document.createElement("td");
+          urlTd.textContent = item.url;
+
+          const verdictTd = document.createElement("td");
+          const pill = document.createElement("span");
+          pill.className = item.is_phishing ? "phish-pill" : "active-pill";
+          pill.textContent = item.is_phishing ? "PHISHING" : "BENIGN";
+          verdictTd.appendChild(pill);
+
+          const scoreTd = document.createElement("td");
+          scoreTd.textContent = `${(item.risk_score * 100).toFixed(1)}%`;
+
+          const latTd = document.createElement("td");
+          latTd.textContent = `${item.latency_ms.toFixed(2)} ms`;
+
+          tr.append(urlTd, verdictTd, scoreTd, latTd);
+          tbody.appendChild(tr);
+        });
+
+        batchResults.style.display = "block";
+      } catch (err) {
+        batchResults.style.display = "none";
+        batchError.textContent = err.message || "Batch scan failed.";
+        batchError.style.display = "block";
+      } finally {
+        batchScanBtn.disabled = false;
+        batchScanBtn.textContent = "Scan Batch";
+      }
+    });
 
     loadHealth();
     loadMetricsDashboard();
