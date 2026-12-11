@@ -87,6 +87,19 @@ app = FastAPI(
 )
 
 
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    """Attach defensive HTTP security headers to every API and UI response."""
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
+    if request.url.path == "/predict":
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 def _get_predictor(request: Request) -> PhishGuardPredictor:
     predictor: PhishGuardPredictor | None = getattr(request.app.state, "predictor", None)
     if predictor is None:
@@ -95,7 +108,7 @@ def _get_predictor(request: Request) -> PhishGuardPredictor:
     return predictor
 
 
-@app.get("/", response_class=HTMLResponse, include_in_schema=False)
+@app.api_route("/", methods=["GET", "HEAD"], response_class=HTMLResponse, include_in_schema=False)
 async def serve_ui() -> HTMLResponse:
     """Serve the interactive single-page PhishGuard web UI."""
     index_path = STATIC_DIR / "index.html"

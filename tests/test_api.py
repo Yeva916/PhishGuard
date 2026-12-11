@@ -95,3 +95,18 @@ def test_predict_handles_malformed_urls_gracefully(
     assert response.status_code == 200
     payload = response.json()
     assert 0.0 <= payload["risk_score"] <= 1.0
+
+
+def test_security_headers_and_head_root(client: TestClient) -> None:
+    head_res = client.head("/")
+    assert head_res.status_code == 200
+
+    ui_res = client.get("/")
+    assert ui_res.headers["x-content-type-options"] == "nosniff"
+    assert ui_res.headers["x-frame-options"] == "DENY"
+    assert ui_res.headers["referrer-policy"] == "no-referrer"
+    assert ui_res.headers["permissions-policy"] == "geolocation=(), microphone=(), camera=()"
+
+    pred_res = client.post("/predict", json={"url": "https://www.github.com"})
+    assert pred_res.headers["cache-control"] == "no-store"
+    assert pred_res.headers["x-content-type-options"] == "nosniff"
